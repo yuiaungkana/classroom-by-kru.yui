@@ -7,6 +7,8 @@
 <!-- GitHub Pages version: backend = Google Apps Script (Code.gs) -->
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Mali:wght@600;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
@@ -64,6 +66,8 @@ let S={
  students:[{id:'s1',code:'6601',no:1,name:'นายสมชาย ใจดี'},{id:'s2',code:'6602',no:2,name:'นางสาวสมหญิง รักเรียน'},{id:'s3',code:'6603',no:3,name:'เด็กชายมานพ รักเรียน'}],
  subs:{},notifs:[]};
 let role='teacher',me=null,tab='dashboard',timer=null,activeTest=null;
+// คะแนนสอบแยกเก็บใน Backend และโหลดให้เฉพาะครูที่ผ่านการยืนยันตัวตน
+let EXAM_SCORES={}, EXAM_DIRTY=false;
 try{const d=JSON.parse(localStorage.getItem(K)||'null');if(d&&(d.items||d.rooms))S={...S,...d}}catch(e){}
 let hashed=false;
 // ปรับโครงสร้างแคชเก่าให้ปลอดภัยก่อนใช้งาน รวมถึงกรณี rooms เป็น []
@@ -148,7 +152,8 @@ function notify(t){S.notifs.unshift({t,time:new Date().toLocaleTimeString('th-TH
 function setRole(r){
  if(r==='teacher'&&!AUTH){toast('กรุณาเข้าสู่ระบบครูก่อน');return}
  role=r;
- if(['students','grades','room','bonus'].includes(tab)&&r==='student')tab='dashboard';
+ if(r==='student'){EXAM_SCORES={};EXAM_DIRTY=false;}
+ if(['students','grades','room','bonus','examScores'].includes(tab)&&r==='student')tab='dashboard';
  render();
 }
 function go(t){tab=t;render()}
@@ -299,6 +304,8 @@ async function pull(){
   if(v0!==subVer||s0!==__sv||t0<__fe||pend||inflight||(role==='teacher'&&unsaved)||activeTest||!$('modal').classList.contains('hidden'))return;
 
   if(Array.isArray(d.rooms)&&d.rooms.length)S.rooms=d.rooms;
+  // Backend ส่ง examScores เฉพาะเมื่อ key ครูถูกต้อง; ไม่แคชลง localStorage และไม่ส่งให้ผู้เรียน
+  if(role==='teacher'&&AUTH&&!EXAM_DIRTY&&d.examScores&&typeof d.examScores==='object')EXAM_SCORES=d.examScores;
   const defaultRid=(S.rooms[0]&&S.rooms[0].id)||S.cur||'r1';
   const g={items:{},students:{},bonus:{}};
   ['items','students','bonus'].forEach(n=>(d[n]||[]).forEach(x=>{
@@ -416,14 +423,14 @@ function closeModal(){$('modal').classList.add('hidden');$('modal').innerHTML=''
 /* views */
 function render(){
  const N=role==='teacher'?notifs():[];const c=S.cfg;$('hs').textContent=`${c.sname} ${c.scode} • ${c.level}/${c.room} • ภาคเรียน ${c.term}/${c.year}`;$('bk').classList.toggle('hidden',role!=='teacher');$('rs').classList.toggle('hidden',role!=='teacher');$('dg').classList.toggle('hidden',role!=='teacher');$('roomSel').innerHTML=S.rooms.map(r=>`<option value="${r.id}" ${r.id===S.cur?'selected':''}>${esc(r.level)}/${esc(r.room)} ${esc(r.sname)}</option>`).join('');$('roomSel').classList.toggle('hidden',role!=='teacher');
- const nav=[['dashboard','📊','ภาพรวม'],['room','🏫','ห้องเรียน',1],['students','👥','รายชื่อ',1],['material','📖','สื่อ'],['exercise','✏️','แบบฝึกทักษะ'],['test','📝','แบบทดสอบ'],['project','🧩','ชิ้นงาน'],['grades','🏅','ผลการเรียน',1],['bonus','⭐','คะแนนพิเศษ',1]];
+ const nav=[['dashboard','📊','ภาพรวม'],['room','🏫','ห้องเรียน',1],['students','👥','รายชื่อ',1],['material','📖','สื่อ'],['exercise','✏️','แบบฝึกทักษะ'],['test','📝','แบบทดสอบ'],['project','🧩','ชิ้นงาน'],['grades','🏅','ผลการเรียน',1],['bonus','⭐','คะแนนพิเศษ',1],['examScores','🧮','คะแนนสอบกลางภาค/ปลายภาค',1]];
  $('nav').innerHTML=nav.filter(n=>!n[3]||role==='teacher').map(n=>`<button onclick="go('${n[0]}')" class="bb shrink-0 w-auto md:w-full text-left flex items-center gap-2 px-3 py-2.5 rounded-2xl text-xs font-bold mb-1 ${tab===n[0]?'nav-on':'hover:bg-pink-50'}">${n[1]} ${n[2]}</button>`).join('');
  $('r-teacher').className='px-3 py-1.5 rounded-xl '+(role==='teacher'?'bg-pink-400 text-white':'');
  $('r-student').className='px-3 py-1.5 rounded-xl '+(role==='student'?'bg-pink-400 text-white':'');
  $('who').innerHTML=role==='teacher'?'<b>👩‍🏫 คุณครูผู้สอน</b><br><span class="text-slate-500">โหมดจัดการห้องเรียน</span>':`<b>🎓 ${esc(me?.name||'ยังไม่เข้าสู่ระบบ')}</b><br><span class="text-slate-500">เลขที่ ${me?.no||'-'}</span>`;
  $('nb').classList.toggle('hidden',!N.length);$('nb').textContent=N.length;
  $('nl').innerHTML=N.map(n=>`<div class="p-2 bg-slate-50 rounded-xl">${esc(n.t)}<div class="text-[9px] text-slate-400">${n.time}</div></div>`).join('')||'<div class="text-center text-slate-400 py-3">ไม่มีการแจ้งเตือน</div>';
- $('view').innerHTML=tab==='dashboard'?vDash():tab==='students'?vStudents():tab==='grades'?vGrades():tab==='bonus'?vBonus():tab==='room'?vRoom():vList(tab);
+ $('view').innerHTML=tab==='dashboard'?vDash():tab==='students'?vStudents():tab==='grades'?vGrades():tab==='bonus'?vBonus():tab==='examScores'?vExamScores():tab==='room'?vRoom():vList(tab);
 }
 const head=(t,d,btn)=>`<div class="flex justify-between items-center gap-2"><div><h1 class="mali font-bold text-xl">${t}</h1><p class="text-xs text-slate-500">${d}</p></div>${btn||''}</div>`;
 const add=(f,l)=>role==='teacher'?`<button onclick="${f}" class="bb bg-pink-400 text-white px-4 py-2 rounded-2xl text-xs font-bold shrink-0">${l}</button>`:'';
@@ -856,12 +863,261 @@ async function saveGrade(){
  x[sid]={at:new Date().toISOString(),...x[sid],status,raw,score,feedback,marks};
  putSub(iid,sid);save();closeModal();render();toast(pen?'บันทึกแล้ว (หักส่งช้า '+pen+' คะแนน)':'บันทึกผลการตรวจแล้ว')}
 
+
+/* ===== คะแนนสอบกลางภาค/ปลายภาค: ครูเท่านั้น ===== */
+function examRoomData(){
+ const rid=String(S.cur);
+ if(!EXAM_SCORES[rid]||typeof EXAM_SCORES[rid]!=='object')EXAM_SCORES[rid]={config:{},students:{}};
+ const d=EXAM_SCORES[rid];
+ d.config=d.config||{};
+ d.students=d.students||{};
+ const defaults={midMcMax:10,midEssayMax:10,finalMcMax:10,finalEssayMax:10};
+ Object.keys(defaults).forEach(k=>{if(d.config[k]==null)d.config[k]=defaults[k]});
+ return d;
+}
+function examNum(v){const n=Number(v);return Number.isFinite(n)?n:0}
+function vExamScores(){
+ if(role!=='teacher'||!AUTH)return head('🧮 คะแนนสอบ','เฉพาะครูผู้สอนเท่านั้น')+'<div class="card p-4 text-sm">กรุณาเข้าสู่ระบบครู</div>';
+ const d=examRoomData(),cfg=d.config,rows=S.students||[];
+ const maxInput=(key,label)=>`<label class="text-[11px] font-bold text-slate-600">${label}<input type="number" min="0" max="100" step="0.5" value="${esc(cfg[key])}" onchange="setExamMax('${key}',this.value)" class="w-full border-2 border-slate-200 rounded-lg p-2 mt-1 text-center"></label>`;
+ const scoreInput=(st,key,maxKey)=>{
+  const sid=encodeURIComponent(String(st.id));
+  const val=(d.students[st.id]||{})[key];
+  return `<input type="number" min="0" max="${esc(cfg[maxKey])}" step="0.5" value="${val==null?'':esc(val)}" placeholder="-" onchange="setExamScore('${sid}','${key}',this.value)" class="w-20 border-2 border-slate-200 rounded-lg p-2 text-center text-xs font-bold">`;
+ };
+ return head('🧮 คะแนนสอบกลางภาคและปลายภาค','กรอกคะแนนปรนัยและอัตนัยแยกกัน • บันทึกแยกจากคะแนนงานเดิม',
+  `<button onclick="saveExamScores()" class="bb bg-pink-500 text-white px-4 py-2 rounded-2xl text-xs font-bold">💾 บันทึกคะแนนสอบ</button>`)
+ +`<div class="card p-4 space-y-3">
+   <div class="font-bold text-sm">กำหนดคะแนนเต็มของแต่ละส่วน — ${esc(S.cfg.level)}/${esc(S.cfg.room)} ${esc(S.cfg.sname||'')}</div>
+   <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+    ${maxInput('midMcMax','กลางภาค • ปรนัยเต็ม')}
+    ${maxInput('midEssayMax','กลางภาค • อัตนัยเต็ม')}
+    ${maxInput('finalMcMax','ปลายภาค • ปรนัยเต็ม')}
+    ${maxInput('finalEssayMax','ปลายภาค • อัตนัยเต็ม')}
+   </div>
+   <p class="text-[11px] text-slate-500">กรอกคะแนนเป็นตัวเลข 0 ถึงคะแนนเต็มของแต่ละส่วนได้ตามจำนวนคนที่มีคะแนนแล้ว ไม่จำเป็นต้องกรอกครบทั้งห้อง ช่องว่างหมายถึงยังไม่มีคะแนน/ขาดสอบ ไม่ถือเป็น 0 คะแนน และสามารถกลับมาแก้ไขแล้วบันทึกทับได้</p>
+  </div>
+  <div class="card p-3 overflow-x-auto">
+   <div class="flex items-center justify-between gap-2 mb-3"><b class="text-sm">รายชื่อนักเรียนและคะแนนสอบ (บันทึกได้ทีละคนหรือหลายคน)</b><span class="text-[10px] ${EXAM_DIRTY?'text-rose-600':'text-emerald-700'} font-bold">${EXAM_DIRTY?'● มีรายการแก้ไขที่ยังไม่บันทึก':'● ข้อมูลล่าสุดที่บันทึก'}</span></div>
+   <table class="w-full min-w-[850px] text-xs border-collapse">
+    <thead>
+     <tr class="bg-slate-100">
+      <th rowspan="2" class="p-2 border">เลขที่</th><th rowspan="2" class="p-2 border">รหัส</th><th rowspan="2" class="p-2 border text-left">ชื่อ-สกุล</th>
+      <th colspan="3" class="p-2 border bg-sky-50">สอบกลางภาค</th><th colspan="3" class="p-2 border bg-amber-50">สอบปลายภาค</th>
+     </tr>
+     <tr class="bg-slate-50">
+      <th class="p-2 border">ปรนัย</th><th class="p-2 border">อัตนัย</th><th class="p-2 border">รวม</th>
+      <th class="p-2 border">ปรนัย</th><th class="p-2 border">อัตนัย</th><th class="p-2 border">รวม</th>
+     </tr>
+    </thead>
+    <tbody class="divide-y">
+     ${rows.map(st=>{
+      const x=d.students[st.id]||{};
+      const mid=(x.midMc==null&&x.midEssay==null)?null:(x.midMc==null?0:examNum(x.midMc))+(x.midEssay==null?0:examNum(x.midEssay));
+      const fin=(x.finalMc==null&&x.finalEssay==null)?null:(x.finalMc==null?0:examNum(x.finalMc))+(x.finalEssay==null?0:examNum(x.finalEssay));
+      return `<tr>
+       <td class="p-2 border text-center">${esc(st.no??'')}</td><td class="p-2 border text-center">${esc(st.code||'')}</td><td class="p-2 border">${esc(st.name||'')}</td>
+       <td class="p-2 border text-center">${scoreInput(st,'midMc','midMcMax')}</td>
+       <td class="p-2 border text-center">${scoreInput(st,'midEssay','midEssayMax')}</td>
+       <td class="p-2 border text-center font-bold bg-sky-50">${mid==null?'-':mid}</td>
+       <td class="p-2 border text-center">${scoreInput(st,'finalMc','finalMcMax')}</td>
+       <td class="p-2 border text-center">${scoreInput(st,'finalEssay','finalEssayMax')}</td>
+       <td class="p-2 border text-center font-bold bg-amber-50">${fin==null?'-':fin}</td>
+      </tr>`;
+     }).join('')}
+    </tbody>
+   </table>
+  </div>
+  <div class="flex justify-end"><button onclick="saveExamScores()" class="bb bg-pink-500 text-white px-5 py-3 rounded-2xl text-xs font-bold">💾 บันทึกคะแนนสอบของห้องนี้</button></div>`;
+}
+function setExamMax(key,value){
+ if(role!=='teacher'||!AUTH)return;
+ const d=examRoomData(),n=Number(value);
+ if(!Number.isFinite(n)||n<0||n>100){toast('คะแนนเต็มต้องอยู่ระหว่าง 0–100');render();return}
+ d.config[key]=Math.round(n*100)/100;EXAM_DIRTY=true;
+}
+function setExamScore(encodedSid,key,value){
+ if(role!=='teacher'||!AUTH)return;
+ const sid=decodeURIComponent(encodedSid),d=examRoomData();
+ const maxKey=key+'Max',max=examNum(d.config[maxKey]??10);
+ if(value===''){(d.students[sid]??={})[key]=null;EXAM_DIRTY=true;return}
+ const n=Number(value);
+ if(!Number.isFinite(n)||n<0||n>max){toast('คะแนนต้องอยู่ระหว่าง 0 ถึง '+max+' คะแนน');render();return}
+ (d.students[sid]??={})[key]=Math.round(n*100)/100;EXAM_DIRTY=true;
+}
+async function saveExamScores(){
+ if(role!=='teacher'||!AUTH)return toast('เฉพาะครูที่เข้าสู่ระบบเท่านั้น');
+ if(!online())return toast('ยังไม่ได้เชื่อมต่อ Apps Script');
+ const rid=String(S.cur),d=examRoomData();
+ const payload={config:d.config,students:d.students};
+ toast('กำลังบันทึกคะแนนสอบ...');
+ try{
+  const r=await apiRetry({action:'saveExamScores',rid,payload});
+  if(!r||!r.ok)throw new Error((r&&r.error)||'บันทึกไม่สำเร็จ');
+  EXAM_DIRTY=false;
+  toast('บันทึกคะแนนสอบแล้ว '+(r.count||0)+' คน • ช่องที่ยังว่างสามารถกลับมากรอกภายหลังได้');
+  render();
+ }catch(e){toast('บันทึกคะแนนสอบไม่สำเร็จ: '+((e&&e.message)||e))}
+}
+
 /* grades (8 levels) */
 function calc(sid){let m=0,e=0;tasks().forEach(t=>{m+=t.max||10;const x=sub(t.id,sid);if(x?.status==='graded')e+=x.score||0});
  const b=S.bonus.filter(x=>x.sid===sid).reduce((a,x)=>a+(+x.pts||0),0);const p=m?Math.min(100,(e+b)/m*100):0;const g=p>=80?'A':p>=75?'B+':p>=70?'B':p>=65?'C+':p>=60?'C':p>=55?'D+':p>=50?'D':'F';return{p:p.toFixed(1),g,b}}
 function vGrades(){
  const T=tasks();
- return head('🏅 ผลการเรียน (เฉพาะครู)','A 80+ • B+ 75 • B 70 • C+ 65 • C 60 • D+ 55 • D 50 • F &lt;50',`<button onclick="copyCsv()" class="bb bg-emerald-500 text-white px-4 py-2 rounded-2xl text-xs font-bold shrink-0">📋 คัดลอก CSV</button>`)+`<div class="card overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-yellow-50 font-bold"><tr><th class="p-3">เลขที่</th><th class="p-3">ชื่อ-นามสกุล</th>${T.map(t=>`<th class="p-3 text-center">${esc(t.title.split(':')[0])}</th>`).join('')}<th class="p-3 text-center text-purple-700">พิเศษ</th><th class="p-3 text-center bg-amber-100">รวม %</th><th class="p-3 text-center bg-amber-200">เกรด</th></tr></thead><tbody class="divide-y">${S.students.map(s=>{const r=calc(s.id);return`<tr><td class="p-3 font-bold">${s.no}</td><td class="p-3">${esc(s.name)}</td>${T.map(t=>{const x=sub(t.id,s.id);return`<td class="p-3 text-center">${x?.status==='graded'?x.score:'-'}</td>`}).join('')}<td class="p-3 text-center font-bold text-purple-700">${r.b?(r.b>0?"+":"")+r.b:"-"}</td><td class="p-3 text-center font-bold bg-amber-50">${r.p}%</td><td class="p-3 text-center font-bold text-purple-700 bg-amber-100">${r.g}</td></tr>`}).join('')}</tbody></table></div>`}
+ const years=[...new Set((S.rooms||[]).map(r=>String(r.year||'').trim()).filter(Boolean))].sort((a,b)=>Number(b)-Number(a));
+ const defaultYear=String((S.cfg||{}).year||years[0]||'');
+ const yearOptions=years.map(y=>`<option value="${esc(y)}" ${y===defaultYear?'selected':''}>ปีการศึกษา ${esc(y)}</option>`).join('');
+ const termsForYear=y=>[...new Set((S.rooms||[]).filter(r=>String(r.year||'').trim()===String(y)).map(r=>String(r.term||'').trim()).filter(Boolean))].sort((a,b)=>Number(a)-Number(b)||a.localeCompare(b,'th'));
+ const availableTerms=termsForYear(defaultYear);
+ const defaultTerm=String((S.cfg||{}).term||availableTerms[0]||'');
+ const termOptions=availableTerms.map(t=>`<option value="${esc(t)}" ${t===defaultTerm?'selected':''}>ภาคเรียนที่ ${esc(t)}</option>`).join('');
+ return head('🏅 ผลการเรียน (เฉพาะครู)','A 80+ • B+ 75 • B 70 • C+ 65 • C 60 • D+ 55 • D 50 • F &lt;50',`<label class="text-xs font-bold flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">ปีการศึกษา <select id="exportAcademicYear" onchange="updateExportTermOptions()" class="border rounded-lg p-1">${yearOptions}</select></label><label class="text-xs font-bold flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">ภาคเรียน <select id="exportAcademicTerm" class="border rounded-lg p-1">${termOptions}</select></label><button onclick="exportAllRoomsXlsx()" class="bb bg-emerald-600 text-white px-4 py-2 rounded-2xl text-xs font-bold shrink-0">📥 ส่งออก Excel เทอม/ปีที่เลือก (แยกชีตตามห้อง)</button><button onclick="copyCsv()" class="bb bg-white border border-emerald-300 text-emerald-700 px-4 py-2 rounded-2xl text-xs font-bold shrink-0">📋 คัดลอก CSV</button>`)+`<div class="card overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-yellow-50 font-bold"><tr><th class="p-3">เลขที่</th><th class="p-3">ชื่อ-นามสกุล</th>${T.map(t=>`<th class="p-3 text-center">${esc(t.title.split(':')[0])}</th>`).join('')}<th class="p-3 text-center text-purple-700">พิเศษ</th><th class="p-3 text-center bg-amber-100">รวม %</th><th class="p-3 text-center bg-amber-200">เกรด</th></tr></thead><tbody class="divide-y">${S.students.map(s=>{const r=calc(s.id);return`<tr><td class="p-3 font-bold">${s.no}</td><td class="p-3">${esc(s.name)}</td>${T.map(t=>{const x=sub(t.id,s.id);return`<td class="p-3 text-center">${x?.status==='graded'?x.score:'-'}</td>`}).join('')}<td class="p-3 text-center font-bold text-purple-700">${r.b?(r.b>0?"+":"")+r.b:"-"}</td><td class="p-3 text-center font-bold bg-amber-50">${r.p}%</td><td class="p-3 text-center font-bold text-purple-700 bg-amber-100">${r.g}</td></tr>`}).join('')}</tbody></table></div>`}
+
+/* ===== ส่งออก Excel ไฟล์เดียว แยกชีตตามห้อง + แยกคะแนนตามบทเรียน =====
+   รวมทุกห้องใน workbook เดียว โดยหนึ่งห้องต่อหนึ่งชีต ส่งออกเฉพาะข้อมูลคะแนน ไม่ส่งออกรายละเอียดการส่งงาน/ผลงาน
+   อ่านข้อมูลเท่านั้น ไม่เขียน/แก้ไข/ลบข้อมูลต้นฉบับ และไม่หักคะแนนซ้ำ
+*/
+function updateExportTermOptions(){
+ const yearEl=document.getElementById('exportAcademicYear');
+ const termEl=document.getElementById('exportAcademicTerm');
+ if(!yearEl||!termEl)return;
+ const year=String(yearEl.value||'').trim();
+ const terms=[...new Set((S.rooms||[]).filter(r=>String(r.year||'').trim()===year).map(r=>String(r.term||'').trim()).filter(Boolean))].sort((a,b)=>Number(a)-Number(b)||a.localeCompare(b,'th'));
+ const preferred=String((S.cfg||{}).term||'');
+ termEl.innerHTML=terms.map(t=>`<option value="${esc(t)}">ภาคเรียนที่ ${esc(t)}</option>`).join('');
+ if(terms.includes(preferred))termEl.value=preferred;
+ if(!terms.length)termEl.innerHTML='<option value="">ไม่พบภาคเรียน</option>';
+}
+
+async function exportAllRoomsXlsx(){
+ if(role!=='teacher'||!AUTH){toast('กรุณาเข้าสู่ระบบครูเพื่อส่งออกข้อมูล');return}
+ if(typeof XLSX==='undefined'){toast('โหลดเครื่องมือ Excel ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่');return}
+ try{
+  stash();
+  const allRooms=Array.isArray(S.rooms)?S.rooms:[];
+  const yearSelect=document.getElementById('exportAcademicYear');
+  const termSelect=document.getElementById('exportAcademicTerm');
+  const selectedYear=String(yearSelect?yearSelect.value:(S.cfg||{}).year||'').trim();
+  const selectedTerm=String(termSelect?termSelect.value:(S.cfg||{}).term||'').trim();
+  if(!selectedYear){toast('กรุณาเลือกปีการศึกษาก่อนส่งออก');return}
+  if(!selectedTerm){toast('กรุณาเลือกภาคเรียนก่อนส่งออก');return}
+  const rooms=allRooms.filter(r=>String(r.year||'').trim()===selectedYear&&String(r.term||'').trim()===selectedTerm);
+  if(!rooms.length){toast('ไม่พบห้องเรียนภาคเรียนที่ '+selectedTerm+' ปีการศึกษา '+selectedYear);return}
+  const wb=XLSX.utils.book_new(), used=new Set(), overview=[];
+  const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
+  const safeSheetName=raw=>{
+   const base=String(raw||'ห้องเรียน').replace(/[\\/?*\[\]:]/g,'_').trim().slice(0,31)||'ห้องเรียน';
+   let name=base,n=2;while(used.has(name)){const suf='_'+n++;name=base.slice(0,31-suf.length)+suf}
+   used.add(name);return name;
+  };
+  const gradeOf=p=>p>=80?'A':p>=75?'B+':p>=70?'B':p>=65?'C+':p>=60?'C':p>=55?'D+':p>=50?'D':'F';
+  const statusName=x=>!x?'ยังไม่ส่ง':({submitted:'ส่งแล้ว / รอตรวจ',graded:'ตรวจแล้ว',revision:'ให้แก้ไข',started:'เริ่มทำแล้ว / ยังไม่ส่งคำตอบ',cheated:'ถูกตัดสิทธิ์',pending:'รอตรวจ'})[x.status]||String(x.status||'ไม่ระบุ');
+  let totalStudents=0,totalScoredTasks=0;
+
+  rooms.forEach((room,roomIndex)=>{
+   const rid=String(room.id),d=S.data[rid]||{items:[],students:[],bonus:[]};
+   const items=Array.isArray(d.items)?d.items:[],students=Array.isArray(d.students)?d.students:[],bonus=Array.isArray(d.bonus)?d.bonus:[];
+   const tasksInRoom=items.filter(x=>x.type!=='material');
+   const lessons=[];
+   tasksInRoom.forEach(it=>{const l=currentLessonForTask(it,items);if(!lessons.includes(l))lessons.push(l)});
+   const examRoom=EXAM_SCORES[rid]||{config:{},students:{}},examCfg=examRoom.config||{},examStudents=examRoom.students||{};
+   const examMax={
+    midMcMax:num(examCfg.midMcMax??10),midEssayMax:num(examCfg.midEssayMax??10),
+    finalMcMax:num(examCfg.finalMcMax??10),finalEssayMax:num(examCfg.finalEssayMax??10)
+   };
+   const headers=['ลำดับที่','รหัสนักเรียน','ชื่อ-สกุล',...tasksInRoom.map(t=>t.title||'งานไม่ระบุชื่อ')];
+   lessons.forEach(l=>headers.push(l+' รวมคะแนน'));
+   headers.push('คะแนนพิเศษ','กลางภาค ปรนัย','กลางภาค อัตนัย','รวมกลางภาค','ปลายภาค ปรนัย','ปลายภาค อัตนัย','รวมปลายภาค','รวมคะแนนงาน','รวมคะแนนทุกส่วน','ร้อยละงาน','เกรดงาน');
+   const maxRow=['คะแนนเต็ม','','',...tasksInRoom.map(t=>num(t.max||10))];
+   lessons.forEach(l=>maxRow.push(tasksInRoom.filter(t=>currentLessonForTask(t,items)===l).reduce((a,t)=>a+num(t.max||10),0)));
+   maxRow.push('',examMax.midMcMax,examMax.midEssayMax,examMax.midMcMax+examMax.midEssayMax,examMax.finalMcMax,examMax.finalEssayMax,examMax.finalMcMax+examMax.finalEssayMax,'','','','');
+
+   const aoa=[
+    ['รายงานผลคะแนนรายวิชา '+(room.sname||'')],
+    ['ชั้น '+(room.level||'')+'/'+(room.room||'')+' • ภาคเรียน '+(room.term||'')+' • ปีการศึกษา '+(room.year||'')],
+    ['คะแนนงานและคะแนนสอบแยกตามรายการ/บทเรียน'],
+    headers,
+    maxRow
+   ];
+   const roomSummary=[];
+   students.forEach((st,index)=>{
+    let taskTotal=0,taskMax=0;
+    const scoresByTask=tasksInRoom.map(task=>{
+     const sub=(S.subs[task.id]||{})[st.id]||null;
+     const max=num(task.max||10);taskMax+=max;
+     const score=sub&&sub.status==='graded'?num(sub.score):0;
+     taskTotal+=score;
+     return sub&&sub.status==='graded'?score:'';
+    });
+    const lessonScores=lessons.map(l=>tasksInRoom.reduce((sum,t)=>{
+     if(currentLessonForTask(t,items)!==l)return sum;
+     const sub=(S.subs[t.id]||{})[st.id]||null;
+     return sum+(sub&&sub.status==='graded'?num(sub.score):0);
+    },0));
+    const bonusPts=bonus.filter(b=>String(b.sid)===String(st.id)).reduce((a,b)=>a+num(b.pts),0);
+    const ex=examStudents[st.id]||{};
+    const midMc=ex.midMc==null?'':num(ex.midMc),midEssay=ex.midEssay==null?'':num(ex.midEssay);
+    const finalMc=ex.finalMc==null?'':num(ex.finalMc),finalEssay=ex.finalEssay==null?'':num(ex.finalEssay);
+    const midTotal=(midMc===''&&midEssay==='')?'':(midMc===''?0:midMc)+(midEssay===''?0:midEssay);
+    const finalTotal=(finalMc===''&&finalEssay==='')?'':(finalMc===''?0:finalMc)+(finalEssay===''?0:finalEssay);
+    const workTotal=taskTotal+bonusPts,allTotal=workTotal+(midTotal===''?0:midTotal)+(finalTotal===''?0:finalTotal);
+    const percent=taskMax?Math.min(100,(workTotal/taskMax)*100):0,grade=gradeOf(percent);
+    const row=[st.no??index+1,st.code||'',st.name||'',...scoresByTask,...lessonScores,bonusPts,midMc,midEssay,midTotal,finalMc,finalEssay,finalTotal,workTotal,allTotal,Math.round(percent*100)/100,grade];
+    aoa.push(row);
+    const summaryRow={
+     'ระดับชั้น':room.level||'','ห้อง':room.room||'','รายวิชา':room.sname||'','เลขที่':st.no??'',
+     'รหัสนักเรียน':st.code||'','ชื่อ-สกุล':st.name||'','คะแนนงาน':taskTotal,'คะแนนพิเศษ':bonusPts,
+     'คะแนนสอบกลางภาค':midTotal,'คะแนนสอบปลายภาค':finalTotal,'คะแนนรวมทุกส่วน':allTotal,
+     'ร้อยละงาน':Math.round(percent*100)/100,'เกรดงาน':grade
+    };
+    lessons.forEach((l,i)=>summaryRow[l]=lessonScores[i]);
+    overview.push(summaryRow);roomSummary.push(summaryRow);
+   });
+
+   const ws=XLSX.utils.aoa_to_sheet(aoa);
+   const lastCol=headers.length-1,lastDataRow=aoa.length-1;
+   ws['!merges']=[
+    {s:{r:0,c:0},e:{r:0,c:lastCol}},
+    {s:{r:1,c:0},e:{r:1,c:lastCol}},
+    {s:{r:2,c:0},e:{r:2,c:lastCol}}
+   ];
+   ws['!freeze']={xSplit:3,ySplit:5};
+   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:3,c:0},e:{r:Math.max(4,lastDataRow),c:lastCol}})};
+   ws['!cols']=[{wch:10},{wch:15},{wch:30},...tasksInRoom.map(()=>({wch:22})),...lessons.map(()=>({wch:16})),...Array(12).fill({wch:15})];
+   XLSX.utils.book_append_sheet(wb,ws,safeSheetName([room.level,room.room].filter(Boolean).join('_')||('ห้อง_'+(roomIndex+1))));
+   totalStudents+=students.length;totalScoredTasks+=tasksInRoom.length;
+  });
+
+  const overviewHeaders=['ระดับชั้น','ห้อง','รายวิชา','เลขที่','รหัสนักเรียน','ชื่อ-สกุล',...Array.from(new Set(overview.flatMap(r=>Object.keys(r).filter(k=>!['ระดับชั้น','ห้อง','รายวิชา','เลขที่','รหัสนักเรียน','ชื่อ-สกุล','คะแนนงาน','คะแนนพิเศษ','คะแนนสอบกลางภาค','คะแนนสอบปลายภาค','คะแนนรวมทุกส่วน','ร้อยละงาน','เกรดงาน'].includes(k))))),'คะแนนงาน','คะแนนพิเศษ','คะแนนสอบกลางภาค','คะแนนสอบปลายภาค','คะแนนรวมทุกส่วน','ร้อยละงาน','เกรดงาน'];
+  const ovRows=[overviewHeaders,...overview.map(r=>overviewHeaders.map(h=>r[h]??''))];
+  const ov=XLSX.utils.aoa_to_sheet([['ภาพรวมคะแนนทุกห้อง'],overviewHeaders,...overview.map(r=>overviewHeaders.map(h=>r[h]??''))]);
+  ov['!merges']=[{s:{r:0,c:0},e:{r:0,c:overviewHeaders.length-1}}];
+  ov['!freeze']={xSplit:3,ySplit:2};
+  ov['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:Math.max(1,overview.length+1),c:overviewHeaders.length-1}})};
+  ov['!cols']=overviewHeaders.map(h=>({wch:Math.min(28,Math.max(12,String(h).length+3))}));
+  XLSX.utils.book_append_sheet(wb,ov,safeSheetName('ภาพรวมทุกห้อง'));
+  wb.SheetNames.unshift(wb.SheetNames.pop());
+  const bytes=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;
+  a.download='Classroom_KRU_yui_ภาคเรียน_'+selectedTerm+'_ปีการศึกษา_'+selectedYear+'_คะแนนทุกห้อง_แยกบทและคะแนนสอบ_'+new Date().toISOString().slice(0,10)+'.xlsx';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  toast('ส่งออก Excel ภาคเรียนที่ '+selectedTerm+' ปีการศึกษา '+selectedYear+' จำนวน '+rooms.length+' ห้อง แยกชีตแล้ว ('+totalStudents+' นักเรียน / '+totalTasks+' รายการ)');
+ }catch(e){console.error(e);toast('ส่งออก Excel ไม่สำเร็จ: '+((e&&e.message)||'เกิดข้อผิดพลาด'))}
+}
+function currentLessonForTask(task,items){
+ let lesson='ไม่ระบุบทเรียน';
+ for(const it of items){
+  if(it.type==='material'&&items.indexOf(it)<=items.indexOf(task)){
+   const title=String(it.title||'').trim();const m=title.match(/บทที่\s*[0-9๐-๙]+[^|]*/);
+   if(m)lesson=m[0].trim();
+  }
+  if(it.id===task.id)break;
+ }
+ return lesson;
+}
+
 function copyCsv(){
  const csv='เลขที่,รหัส,ชื่อ-นามสกุล,คะแนน(%),เกรด\n'+S.students.map(s=>{const r=calc(s.id);return[s.no,s.code,s.name,r.p,r.g].join(',')}).join('\n');
  (navigator.clipboard?navigator.clipboard.writeText(csv):Promise.reject()).then(()=>toast('คัดลอก CSV แล้ว วางใน Excel/Sheets ได้เลย'),()=>toast('คัดลอกไม่สำเร็จ'))}
@@ -870,7 +1126,7 @@ function copyCsv(){
 <script>
 /* ===== ต้องเข้าสู่ระบบก่อนเสมอ (ครู/นักเรียน) + นักเรียนสลับเป็นครูไม่ได้ ===== */
 (function(){
- const TEACHER_TABS=['room','students','grades','bonus'];
+ const TEACHER_TABS=['room','students','grades','bonus','examScores'];
  const TEACHER_USERS=['admin'];
  const _sr=setRole,_render=render;
  const rb=$('r-teacher').parentElement;
@@ -913,7 +1169,7 @@ function copyCsv(){
     const x=await api({action:'studentLogin',rid:S.cur,cd:u,p:p}).catch(e=>({err:e}));
     if(x.err)return drawGate('⚠️ '+errMsg(x.err));
     if(!x.ok)return drawGate('❌ '+(x.error||'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'));
-    me=x.student;STUDENT_SESSION=x.session;role='student';
+    me=x.student;STUDENT_SESSION=x.session;role='student';EXAM_SCORES={};EXAM_DIRTY=false;
     try{sessionStorage.setItem('lms_stu',JSON.stringify({rid:S.cur,me:x.student,token:x.session}))}catch(e){}
     await pullNow();
    }
@@ -938,7 +1194,7 @@ function copyCsv(){
  async function logout(){
   clearTimeout(pend);
   if(AUTH&&unsaved){try{await flush()}catch(e){}}
-  AUTH=false;KEY='';STUDENT_SESSION='';
+  AUTH=false;KEY='';STUDENT_SESSION='';EXAM_SCORES={};EXAM_DIRTY=false;
   try{sessionStorage.removeItem('lms_key');sessionStorage.removeItem('lms_stu');sessionStorage.removeItem('lms_dr');localStorage.removeItem('lms_key')}catch(e){}
   Object.keys(DR).forEach(k=>delete DR[k]);
   role='student';me=null;tab='dashboard';closeModal();ov.innerHTML='';render()}
