@@ -972,7 +972,41 @@ function vGrades(){
  const availableTerms=termsForYear(defaultYear);
  const defaultTerm=String((S.cfg||{}).term||availableTerms[0]||'');
  const termOptions=availableTerms.map(t=>`<option value="${esc(t)}" ${t===defaultTerm?'selected':''}>ภาคเรียนที่ ${esc(t)}</option>`).join('');
- return head('🏅 ผลการเรียน (เฉพาะครู)','A 80+ • B+ 75 • B 70 • C+ 65 • C 60 • D+ 55 • D 50 • F &lt;50',`<label class="text-xs font-bold flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">ปีการศึกษา <select id="exportAcademicYear" onchange="updateExportTermOptions()" class="border rounded-lg p-1">${yearOptions}</select></label><label class="text-xs font-bold flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">ภาคเรียน <select id="exportAcademicTerm" class="border rounded-lg p-1">${termOptions}</select></label><button onclick="exportAllRoomsXlsx()" class="bb bg-emerald-600 text-white px-4 py-2 rounded-2xl text-xs font-bold shrink-0">📥 ส่งออก Excel เทอม/ปีที่เลือก (แยกชีตตามห้อง)</button><button onclick="copyCsv()" class="bb bg-white border border-emerald-300 text-emerald-700 px-4 py-2 rounded-2xl text-xs font-bold shrink-0">📋 คัดลอก CSV</button>`)+`<div class="card overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-yellow-50 font-bold"><tr><th class="p-3">เลขที่</th><th class="p-3">ชื่อ-นามสกุล</th>${T.map(t=>`<th class="p-3 text-center">${esc(t.title.split(':')[0])}</th>`).join('')}<th class="p-3 text-center text-purple-700">พิเศษ</th><th class="p-3 text-center bg-amber-100">รวม %</th><th class="p-3 text-center bg-amber-200">เกรด</th></tr></thead><tbody class="divide-y">${S.students.map(s=>{const r=calc(s.id);return`<tr><td class="p-3 font-bold">${s.no}</td><td class="p-3">${esc(s.name)}</td>${T.map(t=>{const x=sub(t.id,s.id);return`<td class="p-3 text-center">${x?.status==='graded'?x.score:'-'}</td>`}).join('')}<td class="p-3 text-center font-bold text-purple-700">${r.b?(r.b>0?"+":"")+r.b:"-"}</td><td class="p-3 text-center font-bold bg-amber-50">${r.p}%</td><td class="p-3 text-center font-bold text-purple-700 bg-amber-100">${r.g}</td></tr>`}).join('')}</tbody></table></div>`}
+ return `<section class="space-y-4 w-full min-w-0">
+  <div class="card border-2 border-pink-100 p-4 sm:p-5 space-y-4">
+   <div class="min-w-0">
+    <h1 class="mali font-bold text-2xl sm:text-3xl leading-tight text-slate-800">🏅 ผลการเรียน</h1>
+    <p class="text-sm text-slate-500 mt-1">แสดงคะแนนรายบทเรียนและผลการเรียนของนักเรียน <span class="font-bold text-pink-600">• เฉพาะครู</span></p>
+   </div>
+   <div class="flex flex-wrap items-end gap-3">
+    <label class="text-xs font-bold flex flex-col gap-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3 min-w-[170px] flex-1 sm:flex-none">ปีการศึกษา
+     <select id="exportAcademicYear" onchange="updateExportTermOptions()" class="w-full border border-slate-200 bg-white rounded-lg p-2 text-sm">${yearOptions}</select>
+    </label>
+    <label class="text-xs font-bold flex flex-col gap-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3 min-w-[150px] flex-1 sm:flex-none">ภาคเรียน
+     <select id="exportAcademicTerm" class="w-full border border-slate-200 bg-white rounded-lg p-2 text-sm">${termOptions}</select>
+    </label>
+   </div>
+   <div class="flex flex-wrap gap-2">
+    <button onclick="exportAllRoomsXlsx()" class="bb bg-emerald-600 text-white px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold">📥 ส่งออก Excel เทอม/ปีที่เลือก (แยกชีตตามห้อง)</button>
+    <button onclick="copyCsv()" class="bb bg-white border border-emerald-300 text-emerald-700 px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold">📋 คัดลอก CSV</button>
+   </div>
+   <div class="border-t border-slate-100 pt-3">
+    <p class="text-xs font-bold text-slate-500 mb-2">เกณฑ์ระดับผลการเรียน</p>
+    <div class="flex flex-wrap gap-2 text-xs">
+     <span class="rounded-lg bg-emerald-50 text-emerald-700 px-2.5 py-1">A ≥ 80</span>
+     <span class="rounded-lg bg-sky-50 text-sky-700 px-2.5 py-1">B+ ≥ 75</span>
+     <span class="rounded-lg bg-sky-50 text-sky-700 px-2.5 py-1">B ≥ 70</span>
+     <span class="rounded-lg bg-violet-50 text-violet-700 px-2.5 py-1">C+ ≥ 65</span>
+     <span class="rounded-lg bg-violet-50 text-violet-700 px-2.5 py-1">C ≥ 60</span>
+     <span class="rounded-lg bg-amber-50 text-amber-700 px-2.5 py-1">D+ ≥ 55</span>
+     <span class="rounded-lg bg-amber-50 text-amber-700 px-2.5 py-1">D ≥ 50</span>
+     <span class="rounded-lg bg-rose-50 text-rose-700 px-2.5 py-1">F &lt; 50</span>
+    </div>
+   </div>
+  </div>
+  <div class="card overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-yellow-50 font-bold"><tr><th class="p-3">เลขที่</th><th class="p-3">ชื่อ-นามสกุล</th>${T.map(t=>`<th class="p-3 text-center">${esc(t.title.split(':')[0])}</th>`).join('')}<th class="p-3 text-center text-purple-700">พิเศษ</th><th class="p-3 text-center bg-amber-100">รวม %</th><th class="p-3 text-center bg-amber-200">เกรด</th></tr></thead><tbody class="divide-y">${S.students.map(s=>{const r=calc(s.id);return`<tr><td class="p-3 font-bold">${s.no}</td><td class="p-3">${esc(s.name)}</td>${T.map(t=>{const x=sub(t.id,s.id);return`<td class="p-3 text-center">${x?.status==='graded'?x.score:'-'}</td>`}).join('')}<td class="p-3 text-center font-bold text-purple-700">${r.b?(r.b>0?"+":"")+r.b:"-"}</td><td class="p-3 text-center font-bold bg-amber-50">${r.p}%</td><td class="p-3 text-center font-bold text-purple-700 bg-amber-100">${r.g}</td></tr>`}).join('')}</tbody></table></div>
+ </section>`
+}
 
 /* ===== ส่งออก Excel ไฟล์เดียว แยกชีตตามห้อง + แยกคะแนนตามบทเรียน =====
    รวมทุกห้องใน workbook เดียว โดยหนึ่งห้องต่อหนึ่งชีต ส่งออกเฉพาะข้อมูลคะแนน ไม่ส่งออกรายละเอียดการส่งงาน/ผลงาน
